@@ -64,7 +64,11 @@ final class AudioService {
         var addr = CA.address(kAudioHardwarePropertyDefaultOutputDevice)
         AudioObjectAddPropertyListenerBlock(CA.system, &addr, .main) { [weak self] _, _ in self?.outputChanged() }
         listen(to: device)
-        startKeyTap(prompt: UserDefaults.standard.bool(forKey: "onboarded")) // on first launch onboarding asks, with an explanation
+        // Ask once, ever: on first launch onboarding asks (with an explanation), otherwise the first launch after it.
+        // Later launches stay quiet and pick up a grant from Settings → Permissions by themselves.
+        let d = UserDefaults.standard, ask = d.bool(forKey: "onboarded") && !d.bool(forKey: "accessibilityAsked")
+        if ask { d.set(true, forKey: "accessibilityAsked") }
+        startKeyTap(prompt: ask)
     }
 
     private func outputChanged() {
