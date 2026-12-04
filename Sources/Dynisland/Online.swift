@@ -409,29 +409,34 @@ struct SportsSection: View {
 
     var body: some View {
         let shown = sports.games.filter { filter == nil || $0.league == filter }
+        let picked = filter.flatMap { f in sports.followed.first { $0.short == f } }
+        // The picked league's own site; with "All followed", the leagues that have no live scores.
+        let links: [(name: String, url: URL)] = picked.map { p in p.site.map { [(p.name, $0)] } ?? [] } ?? sports.linkLeagues
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Menu {
                     Button("All followed") { filter = nil }
                     Divider()
-                    ForEach(sports.followed.filter { !$0.id.hasPrefix("link:") }) { l in Button(l.name) { filter = l.short } }
+                    ForEach(sports.followed) { l in Button(l.name) { filter = l.short } }
                 } label: {
-                    Text(filter.flatMap { f in sports.followed.first { $0.short == f }?.name } ?? "All followed").font(.system(size: 11, weight: .semibold))
+                    Text(picked?.name ?? "All followed").font(.system(size: 11, weight: .semibold))
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                ForEach(sports.linkLeagues, id: \.name) { l in // leagues with no live feed open their results page
+                ForEach(links, id: \.name) { l in
                     Button { NSWorkspace.shared.open(l.url) } label: {
                         Label(l.name, systemImage: "arrow.up.right").font(.system(size: 10, weight: .medium))
                             .padding(.horizontal, 8).frame(height: 18).background(.white.opacity(0.1), in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help("No live feed for this league: opens its site")
+                    .help(picked == nil ? "No live scores for this league: opens its site" : "Open \(l.name)'s scores")
                 }
             }
             if shown.isEmpty {
                 Placeholder(icon: sports.failed ? "wifi.slash" : "sportscourt",
-                            text: sports.followed.isEmpty ? "Follow leagues in Settings → Scores" : sports.failed ? "Couldn't load scores" : "No games right now")
+                            text: sports.followed.isEmpty ? "Follow leagues in Settings → Scores"
+                                : picked?.id.hasPrefix("link:") == true ? "No live scores for this league: open its site above"
+                                : sports.failed ? "Couldn't load scores" : "No games right now")
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) { ForEach(shown) { GameCard(game: $0) } }
@@ -440,7 +445,6 @@ struct SportsSection: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opens { // the picked league's scores page; with "All followed", the app chosen in Settings or the first league
-            let picked = filter.flatMap { f in sports.followed.first { $0.short == f } }
             if let url = picked?.site { NSWorkspace.shared.open(url) }
             else if let openApp { openApp() }
             else if let url = sports.followed.lazy.compactMap(\.site).first { NSWorkspace.shared.open(url) }
