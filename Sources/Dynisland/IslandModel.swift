@@ -182,6 +182,7 @@ final class IslandModel {
             self?.show(Banner(icon: a.symbol, title: "\(a.name) is done", subtitle: a.project.isEmpty ? "Reply ready" : a.project, tint: Prefs.shared.accent, image: a.icon))
         }
         audio.onArrow = { [weak self] step in self?.page(step) ?? false } // ← → switch pages while the pointer is on the open island
+        audio.onUpDown = { [weak self] step in self?.shelfStep(step) ?? false } // ↑ ↓ switch the Shelf page's clipboard / files
         audio.onHUD = { [weak self] h in
             guard self?.expanded == false else { return } // changed from the island's own sliders: no HUD needed
             self?.hud = h
@@ -286,6 +287,14 @@ final class IslandModel {
         return true
     }
 
+    /// Shelf page: up (-1) shows the clipboard, down (+1) the files, matching the switch's top and bottom buttons.
+    @discardableResult
+    func shelfStep(_ step: Int) -> Bool {
+        guard hovering, !dragging, shownSection == .shelf else { return false }
+        shelfShowsClipboard = step < 0
+        return true
+    }
+
     @ObservationIgnored private var swipeX: CGFloat = 0
     @ObservationIgnored private var swipeY: CGFloat = 0
     @ObservationIgnored private var swipeDone = false
@@ -296,12 +305,17 @@ final class IslandModel {
         guard expanded, hovering, e.hasPreciseScrollingDeltas, e.momentumPhase.isEmpty else { return false }
         if e.phase == .began || e.phase == .mayBegin { swipeX = 0; swipeY = 0; swipeDone = false }
         if e.phase == .ended || e.phase == .cancelled { defer { swipeX = 0; swipeY = 0; swipeDone = false }; return false }
-        // Pages with a sideways list: swiping over the content scrolls it; only the tab bar changes page.
-        if [.shelf, .sports, .agents, .weather].contains(shownSection), screenTop.y - NSEvent.mouseLocation.y > notch.height + 6 { return false }
         // Undo "natural scrolling" so the numbers follow the fingers, whatever the user's setting.
         let flip: CGFloat = e.isDirectionInvertedFromDevice ? -1 : 1
         swipeX += e.scrollingDeltaX * flip
-        swipeY += e.scrollingDeltaY
+        swipeY += e.scrollingDeltaY * flip
+        // Shelf page: an up/down swipe anywhere on it switches clipboard / files (fingers up = the lower one, like scrolling).
+        if shownSection == .shelf, !swipeDone, abs(swipeY) > 30, abs(swipeY) > abs(swipeX) * 1.5 {
+            swipeDone = true
+            return shelfStep(swipeY < 0 ? 1 : -1)
+        }
+        // Pages with a sideways list: swiping over the content scrolls it; only the tab bar changes page.
+        if [.shelf, .sports, .agents, .weather].contains(shownSection), screenTop.y - NSEvent.mouseLocation.y > notch.height + 6 { return swipeDone }
         guard !swipeDone, abs(swipeX) > 30, abs(swipeX) > abs(swipeY) * 1.5 else { return swipeDone }
         swipeDone = true
         return page(swipeX < 0 ? 1 : -1) // fingers moving left = next page, as on iPhone

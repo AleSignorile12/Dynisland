@@ -165,7 +165,11 @@ struct WeatherSection: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Label(w.place.isEmpty ? "My Location" : w.place, systemImage: w.place.isEmpty ? "location.fill" : "mappin")
                         .font(.system(size: 11, weight: .semibold)).lineLimit(1).labelStyle(.titleAndIcon)
-                    Text("\(w.temp)°").font(.system(size: 38, weight: .light).monospacedDigit())
+                    HStack(alignment: .center, spacing: 0) {
+                        Text("\(w.temp)°").font(.system(size: 38, weight: .light).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+                        Spacer(minLength: 2)
+                        WeatherScene(code: w.code, day: w.day).frame(width: 44, height: 44)
+                    }
                     Text(WeatherService.condition(w.code)).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
                     Text("H:\(w.high)°  L:\(w.low)°").font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(.secondary)
                 }
@@ -227,5 +231,121 @@ struct WeatherBadge: View {
         .font(.system(size: 10, weight: .medium))
         .foregroundStyle(.secondary)
         .lineLimit(1)
+    }
+}
+
+/// The current weather as a small looping animation: the sun turns and glows, clouds drift, rain and snow fall,
+/// lightning flashes, stars twinkle at night. Still when Reduce Motion is on.
+struct WeatherScene: View {
+    let code: Int
+    let day: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    private enum Kind { case clear, partly, cloudy, fog, drizzle, rain, snow, storm }
+    private var kind: Kind {
+        switch code {
+        case 0: .clear
+        case 1, 2: .partly
+        case 45, 48: .fog
+        case 51...57: .drizzle
+        case 61...67, 80...82: .rain
+        case 71...77, 85, 86: .snow
+        case 95...99: .storm
+        default: .cloudy
+        }
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { ctx in
+            let t = still ? 0 : ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
+            ZStack {
+                switch kind {
+                case .clear: day ? AnyView(sun(t, size: 30)) : AnyView(moon(t, size: 26))
+                case .partly:
+                    (day ? AnyView(sun(t, size: 22)) : AnyView(moon(t, size: 19))).offset(x: -7, y: -7)
+                    cloud(t, size: 26, phase: 0).offset(x: 4, y: 6)
+                case .cloudy:
+                    cloud(t, size: 22, phase: 1.6, shade: 0.6).offset(x: 8, y: -6)
+                    cloud(t, size: 28, phase: 0).offset(x: -3, y: 5)
+                case .fog:
+                    cloud(t, size: 26, phase: 0).offset(y: -6)
+                    fog(t)
+                case .drizzle: fall(t, count: 4, speed: 0.9, snow: false); cloud(t, size: 28, phase: 0).offset(y: -8)
+                case .rain: fall(t, count: 6, speed: 1.4, snow: false); cloud(t, size: 28, phase: 0, shade: 0.8).offset(y: -8)
+                case .snow: fall(t, count: 6, speed: 0.45, snow: true); cloud(t, size: 28, phase: 0).offset(y: -8)
+                case .storm:
+                    fall(t, count: 5, speed: 1.5, snow: false)
+                    bolt(t)
+                    cloud(t, size: 28, phase: 0, shade: 0.55).offset(y: -8)
+                }
+            }
+            .frame(width: 44, height: 44)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func sun(_ t: Double, size: CGFloat) -> some View {
+        Image(systemName: "sun.max.fill").font(.system(size: size))
+            .foregroundStyle(.yellow)
+            .rotationEffect(.degrees(t * 18))
+            .scaleEffect(1 + 0.05 * sin(t * 2))
+            .shadow(color: .orange.opacity(0.55 + 0.25 * sin(t * 2)), radius: 6 + 3 * sin(t * 2))
+    }
+
+    private func moon(_ t: Double, size: CGFloat) -> some View {
+        ZStack {
+            Image(systemName: "moon.fill").font(.system(size: size)).foregroundStyle(Color(white: 0.95))
+                .shadow(color: .white.opacity(0.4), radius: 5)
+                .offset(y: 1.5 * sin(t * 1.2))
+            ForEach(0..<3, id: \.self) { i in // twinkling stars, each on its own beat
+                let spot = [CGPoint(x: 15, y: -13), CGPoint(x: -15, y: -9), CGPoint(x: 13, y: 12)][i]
+                Image(systemName: "sparkle").font(.system(size: [8, 6, 5][i])).foregroundStyle(.white)
+                    .opacity(0.35 + 0.65 * max(0, sin(t * 2.2 + Double(i) * 2.1)))
+                    .offset(x: spot.x, y: spot.y)
+            }
+        }
+    }
+
+    private func cloud(_ t: Double, size: CGFloat, phase: Double, shade: Double = 1) -> some View {
+        Image(systemName: "cloud.fill").font(.system(size: size))
+            .foregroundStyle(Color(white: shade))
+            .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+            .offset(x: 2.5 * sin(t * 0.7 + phase))
+    }
+
+    /// Drops (or flakes) falling from under the cloud, spread across it and staggered in time.
+    private func fall(_ t: Double, count: Int, speed: Double, snow: Bool) -> some View {
+        ZStack {
+            ForEach(0..<count, id: \.self) { i in
+                let p = (t * speed + Double(i) * 0.618).truncatingRemainder(dividingBy: 1) // 0 → 1 down the fall; golden-ratio starts so drops don't line up
+                let x = -12 + 24 * Double(i) / Double(max(1, count - 1)) + (snow ? 2.5 * sin(t * 2 + Double(i)) : -3 * p)
+                Group {
+                    if snow { Circle().fill(.white).frame(width: 3.5, height: 3.5) }
+                    else { Capsule().fill(Color(red: 0.55, green: 0.8, blue: 1)).frame(width: 2, height: 7) }
+                }
+                .opacity(p < 0.15 ? p / 0.15 : 1 - (p - 0.15) / 0.85)
+                .offset(x: x, y: 2 + 18 * p)
+            }
+        }
+    }
+
+    private func fog(_ t: Double) -> some View {
+        VStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { i in
+                Capsule().fill(.white.opacity(0.55)).frame(width: 26 - CGFloat(i) * 4, height: 2.5)
+                    .offset(x: 5 * sin(t * 0.9 + Double(i) * 1.3))
+            }
+        }
+        .offset(y: 12)
+    }
+
+    /// A double flash about every three seconds.
+    private func bolt(_ t: Double) -> some View {
+        let f = t.truncatingRemainder(dividingBy: 3)
+        let on = f < 0.12 || (f > 0.22 && f < 0.3)
+        return Image(systemName: "bolt.fill").font(.system(size: 16)).foregroundStyle(.yellow)
+            .shadow(color: .yellow, radius: on ? 6 : 0)
+            .opacity(on ? 1 : 0)
+            .offset(x: 2, y: 10)
     }
 }

@@ -54,6 +54,7 @@ final class AudioService {
     var onHUD: (HUD) -> Void = { _ in }
     var onAccessory: (String) -> Void = { _ in }
     var onArrow: (Int) -> Bool = { _ in false } // -1 left, +1 right; true swallows the key
+    var onUpDown: (Int) -> Bool = { _ in false } // -1 up, +1 down; true swallows the key
 
     private var device = CA.defaultOutput
     private var tap: CFMachPort?
@@ -124,9 +125,9 @@ final class AudioService {
     /// Returns true when the key was handled here and must not reach the system (which would draw its own HUD).
     private func handleKey(_ event: CGEvent) -> Bool {
         if event.type == .keyDown {
-            let code = event.getIntegerValueField(.keyboardEventKeycode) // 123 left, 124 right
-            guard code == 123 || code == 124, event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]).isEmpty else { return false }
-            return onArrow(code == 123 ? -1 : 1)
+            let code = event.getIntegerValueField(.keyboardEventKeycode) // 123 left, 124 right, 125 down, 126 up
+            guard (123...126).contains(code), event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]).isEmpty else { return false }
+            return code <= 124 ? onArrow(code == 123 ? -1 : 1) : onUpDown(code == 126 ? -1 : 1)
         }
         guard let e = NSEvent(cgEvent: event), e.type == .systemDefined, e.subtype.rawValue == 8 else { return false }
         let code = (e.data1 & 0xFFFF0000) >> 16, down = (e.data1 & 0xFF00) >> 8 == 0x0A
