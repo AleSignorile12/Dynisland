@@ -191,6 +191,7 @@ private struct GeneralSettings: View {
 private struct WhatsNew: View {
     /// Newest first. Add an entry whenever MARKETING_VERSION goes up.
     private let history: [(String, [String])] = [
+        ("1.5", ["Sports: the ↗ button follows the league picked in the menu", "Leagues without live scores can be picked in the Sports menu too"]),
         ("1.4", ["Animated weather icon on the Weather page", "↑ ↓ or a two-finger swipe switch the Shelf page between clipboard and files", "Lyrics show on time", "Clicking the Sports page opens the picked league's scores", "Accessibility is asked for only once"]),
         ("1.3", ["Updates itself: checks GitHub daily, installs and relaunches", "Equalizer page with presets for all apps' sound", "Weather page with the next 24 hours and 7 days", "Week's forecast on the Calendar days", "Swipe with two fingers or use ← → to change page; reopens on the last page", "Remove single colours in the Color Picker", "Settings is always the last page", "Captions stop when automatic start is turned off"]),
         ("1.2", ["Color Picker page: pick any pixel, copy HEX, RGB or HSL", "Weather beside the notch and on the Calendar page", "Score cards when a game starts, gets close or ends", "Bluetooth device batteries on the System page, with a low-battery card", "Pomodoro can turn on Do Not Disturb through Shortcuts", "Shelf page opens on the clipboard", "Welcome tour inside the island, opens when the pointer gets close", "Track ChatGPT chats and add your own AI apps"]),
