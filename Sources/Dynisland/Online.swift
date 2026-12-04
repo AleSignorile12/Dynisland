@@ -118,6 +118,23 @@ final class SportsService {
         let name: String
         let short: String // badge on game cards
         let sport: Sport
+
+        /// The league's scores page in the browser: where a click on the Sports page goes when this league is picked.
+        var site: URL? {
+            let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return nil }
+            switch parts[0] {
+            case "espn":
+                let p = parts[1].split(separator: "/").map(String.init) // sport/league
+                guard p.count == 2 else { return nil }
+                if p[0] == "soccer" { return URL(string: "https://www.espn.com/soccer/scoreboard/_/league/\(p[1])") }
+                return URL(string: "https://www.espn.com/\(p[1] == "nba-development" ? "nba-g-league" : p[1])/scoreboard")
+            case "euroleague": return URL(string: "https://www.euroleaguebasketball.net/\(parts[1] == "U" ? "eurocup" : "euroleague")/game-center/")
+            case "lba": return URL(string: "https://www.legabasket.it/lba/6/calendario")
+            case "link": return URL(string: parts[1])
+            default: return nil
+            }
+        }
     }
 
     static let catalog: [League] = {
@@ -386,6 +403,8 @@ final class SportsService {
 
 struct SportsSection: View {
     let sports: SportsService
+    /// The app picked for this page in Settings, if any: used when "All followed" is selected.
+    var openApp: (() -> Void)?
     @State private var filter: String? // league short name, nil = all followed
 
     var body: some View {
@@ -420,6 +439,12 @@ struct SportsSection: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .opens { // the picked league's scores page; with "All followed", the app chosen in Settings or the first league
+            let picked = filter.flatMap { f in sports.followed.first { $0.short == f } }
+            if let url = picked?.site { NSWorkspace.shared.open(url) }
+            else if let openApp { openApp() }
+            else if let url = sports.followed.lazy.compactMap(\.site).first { NSWorkspace.shared.open(url) }
+        }
         .task(id: sports.followed) {
             while !Task.isCancelled {
                 await sports.refresh()

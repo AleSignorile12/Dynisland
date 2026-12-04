@@ -239,7 +239,7 @@ struct IslandView: View {
         case .system: SystemSection(network: model.network, bluetooth: model.bluetooth).opens { model.openClickApp(for: s) }
         case .mixer: MixerSection(mixer: model.mixer).opens { model.openClickApp(for: s) }
         case .agents: AgentsSection(agents: model.agents) { model.open($0) }
-        case .sports: SportsSection(sports: model.sports).opens { model.openClickApp(for: s) }
+        case .sports: SportsSection(sports: model.sports, openApp: model.clickApp(for: s) == nil ? nil : { model.openClickApp(for: s) })
         case .captions: CaptionsSection(captions: model.captions, prompter: model.prompter) { model.openSettings() }.opens { model.openClickApp(for: s) }
         case .colors: ColorPickerSection(colors: model.colors)
         case .weather: WeatherSection(weather: model.weather).opens { model.openClickApp(for: s) }
