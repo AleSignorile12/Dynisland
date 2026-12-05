@@ -563,6 +563,10 @@ struct SystemSection: View {
 
 struct MirrorSection: View {
     let audio: AudioService
+    /// Called with each saved photo.
+    var onPhoto: (URL) -> Void = { _ in }
+    @State private var camera = MirrorCamera()
+    @State private var flash = false
     @State private var granted = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
     @AppStorage("mirrorFlip") private var flip = true
     @State private var light = false
@@ -578,14 +582,16 @@ struct MirrorSection: View {
                             .padding(-10)
                             .transition(.opacity)
                     }
-                    CameraPreview(mirrored: flip).allowsHitTesting(false).frame(width: 200, height: 112)
+                    CameraPreview(camera: camera, mirrored: flip).allowsHitTesting(false).frame(width: 200, height: 112)
+                        .overlay { if flash { Color.white.transition(.opacity) } } // shutter flash
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .trailing) {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 6) {
                         button(light ? "lightbulb.fill" : "lightbulb", "Light", on: light) { setLight(!light) }
                         button("arrow.left.and.right.righttriangle.left.righttriangle.right", "Flip", on: !flip) { flip.toggle() }
+                        button("camera.fill", "Photo", on: false) { takePhoto() }
                     }
                     .padding(.trailing, 6)
                 }
@@ -597,6 +603,15 @@ struct MirrorSection: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task { if !granted { granted = await AVCaptureDevice.requestAccess(for: .video) } }
         .onDisappear { setLight(false) }
+    }
+
+    /// Saves what the mirror shows (flipped the same way) to Pictures › Dynisland.
+    private func takePhoto() {
+        camera.takePhoto(mirrored: flip) { url in
+            if let url { onPhoto(url) }
+        }
+        flash = true
+        withAnimation(.easeOut(duration: 0.35).delay(0.05)) { flash = false }
     }
 
     /// The light also turns the display up to full, and puts your brightness back after.
@@ -626,17 +641,74 @@ struct MirrorSection: View {
     }
 }
 
+/// The mirror's camera: one session for the preview and for the photos taken from it. Set up on first use, so making
+/// one (SwiftUI may make throwaway copies) touches no hardware.
+final class MirrorCamera: NSObject, AVCapturePhotoCaptureDelegate {
+    let session = AVCaptureSession()
+    private let output = AVCapturePhotoOutput()
+    private var configured = false
+    private var done: ((URL?) -> Void)?
+    private var ext = "jpg"
+
+    func start() {
+        if !configured {
+            configured = true
+            if let cam = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: cam), session.canAddInput(input) {
+                session.addInput(input)
+            }
+            if session.canAddOutput(output) { session.addOutput(output) }
+        }
+        let s = session
+        DispatchQueue.global(qos: .userInitiated).async { s.startRunning() }
+    }
+
+    func stop() {
+        let s = session
+        DispatchQueue.global(qos: .userInitiated).async { s.stopRunning() }
+    }
+
+    func takePhoto(mirrored: Bool, done: @escaping (URL?) -> Void) {
+        guard session.isRunning, self.done == nil else { return }
+        if let c = output.connection(with: .video), c.isVideoMirroringSupported {
+            c.automaticallyAdjustsVideoMirroring = false
+            c.isVideoMirrored = mirrored
+        }
+        self.done = done
+        let jpeg = output.availablePhotoCodecTypes.contains(.jpeg)
+        ext = jpeg ? "jpg" : "heic"
+        output.capturePhoto(with: jpeg ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg]) : AVCapturePhotoSettings(), delegate: self)
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        var saved: URL?
+        if let data = photo.fileDataRepresentation() {
+            let dir = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0].appending(path: "Dynisland")
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+            let file = dir.appending(path: "Mirror \(f.string(from: .now)).\(ext)")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if (try? data.write(to: file)) != nil { saved = file }
+        }
+        DispatchQueue.main.async { [self] in
+            let d = done
+            done = nil
+            d?(saved)
+        }
+    }
+}
+
 /// Live, mirrored camera preview; the session runs only while the view is on screen.
 struct CameraPreview: NSViewRepresentable {
+    let camera: MirrorCamera
     var mirrored = true
-    final class Coordinator { let session = AVCaptureSession() }
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator {
+        let camera: MirrorCamera
+        init(_ camera: MirrorCamera) { self.camera = camera }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(camera) }
 
     func makeNSView(context: Context) -> NSView {
-        let session = context.coordinator.session
-        if let cam = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: cam), session.canAddInput(input) {
-            session.addInput(input)
-        }
+        let session = camera.session
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
         if let c = layer.connection, c.isVideoMirroringSupported {
@@ -646,7 +718,7 @@ struct CameraPreview: NSViewRepresentable {
         let view = NSView()
         view.layer = layer
         view.wantsLayer = true
-        DispatchQueue.global(qos: .userInitiated).async { session.startRunning() }
+        camera.start()
         return view
     }
 
@@ -655,7 +727,6 @@ struct CameraPreview: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
-        let session = coordinator.session
-        DispatchQueue.global(qos: .userInitiated).async { session.stopRunning() }
+        coordinator.camera.stop()
     }
 }

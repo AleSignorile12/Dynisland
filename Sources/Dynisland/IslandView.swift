@@ -234,7 +234,12 @@ struct IslandView: View {
         case .media: MediaSection(media: model.media, audio: model.audio).opens { model.openClickApp(for: s) }
         case .calendar: CalendarSection(calendar: model.calendar, weather: model.weather).opens { model.openClickApp(for: s) }
         case .timer: TimerSection(timer: model.timer).opens { model.openClickApp(for: s) }
-        case .mirror: MirrorSection(audio: model.audio).opens { model.openClickApp(for: s) }
+        case .mirror:
+            MirrorSection(audio: model.audio) { url in // the photo lands on the Shelf too, ready to drag anywhere
+                model.add(.file(url))
+                model.show(Banner(icon: "camera.fill", title: "Photo saved", subtitle: "Pictures › Dynisland, and on the Shelf"))
+            }
+            .opens { model.openClickApp(for: s) }
         case .controls: ControlsSection(controls: model.controls, audio: model.audio).opens { model.openClickApp(for: s) }
         case .system: SystemSection(network: model.network, bluetooth: model.bluetooth).opens { model.openClickApp(for: s) }
         case .mixer: MixerSection(mixer: model.mixer).opens { model.openClickApp(for: s) }
