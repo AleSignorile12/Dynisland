@@ -650,14 +650,18 @@ final class MirrorCamera: NSObject, AVCapturePhotoCaptureDelegate {
     private var done: ((URL?) -> Void)?
     private var ext = "jpg"
 
-    func start() {
-        if !configured {
-            configured = true
-            if let cam = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: cam), session.canAddInput(input) {
-                session.addInput(input)
-            }
-            if session.canAddOutput(output) { session.addOutput(output) }
+    /// Adds the camera and the photo output, once. Before the preview layer is made, so the layer gets its connection.
+    func configure() {
+        guard !configured else { return }
+        configured = true
+        if let cam = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: cam), session.canAddInput(input) {
+            session.addInput(input)
         }
+        if session.canAddOutput(output) { session.addOutput(output) }
+    }
+
+    func start() {
+        configure()
         let s = session
         DispatchQueue.global(qos: .userInitiated).async { s.startRunning() }
     }
@@ -708,6 +712,7 @@ struct CameraPreview: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(camera) }
 
     func makeNSView(context: Context) -> NSView {
+        camera.configure()
         let session = camera.session
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
@@ -723,7 +728,10 @@ struct CameraPreview: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSView, context: Context) {
-        if let c = (view.layer as? AVCaptureVideoPreviewLayer)?.connection, c.isVideoMirroringSupported { c.isVideoMirrored = mirrored }
+        if let c = (view.layer as? AVCaptureVideoPreviewLayer)?.connection, c.isVideoMirroringSupported {
+            c.automaticallyAdjustsVideoMirroring = false // setting isVideoMirrored while this is on throws
+            c.isVideoMirrored = mirrored
+        }
     }
 
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
